@@ -1,0 +1,111 @@
+Build a backend for a reimbursements management tool with role-based access control (RBAC).
+
+HARD CONSTRAINT — READ FIRST
+- Runtime: Node.js (>= 20.10.2). Framework: Express.js.
+- Language: plain JavaScript ONLY. Do NOT use TypeScript. Do NOT add typescript, ts-node, or @types packages. Do NOT create .ts/.tsx files or a tsconfig.json. Every file must be .js.
+- If you find yourself scaffolding a TypeScript project, stop and redo it in plain JavaScript.
+- Database: PostgreSQL.
+
+PROJECT REQUIREMENTS
+
+Conventions:
+- App must run on port 7002 via `npm run dev`.
+- `npm run db:migrate` sets up schema on a fresh DB.
+- `npm run db:seed-data` seeds ONLY the CFO root account:
+  email: cfo@org.com, password: CFO#ORG@April2026 (hash it before storing).
+- Cookie-based auth: login sets an httpOnly auth cookie; protected routes read it via middleware.
+- All routes prefixed with /rest.
+- Follow SOLID principles: separate routes, controllers, services, repositories/models, and middleware (auth, role-check).
+
+DATABASE SCHEMA (follow this exactly, matches my ER diagram):
+
+users
+- id (pk, string/uuid)
+- name (string)
+- email (string, unique, must end in @org.com)
+- password (string, hashed)
+- role (string: EMP | RM | APE | CFO, default EMP)
+
+employee_assignments
+- id (pk)
+- employee_id (fk -> users.id) — the EMP
+- manager_id (fk -> users.id) — the RM
+(one EMP maps to exactly one RM; enforce uniqueness on employee_id)
+
+reimbursements
+- id (pk)
+- employee_id (fk -> users.id) — who raised it
+- rm_approver_id (fk -> users.id, nullable)
+- ape_approver_id (fk -> users.id, nullable)
+- title (string)
+- description (string)
+- amount (decimal)
+- status (string: PENDING | REJECTED | APPROVED)
+- rm_approved (boolean, default false)
+- ape_approved (boolean, default false)
+- created_at, updated_at (timestamps)
+
+ROLES & ORG STRUCTURE
+- EMP: default role on self-registration.
+- RM: a group of EMPs report to exactly one RM. No direct relation between EMP/APE or RM/APE.
+- APE: handles payable-side approvals, no reporting relation to anyone.
+- CFO: root user, seeded not registered.
+
+ENDPOINTS TO IMPLEMENT (exact paths, bodies, response shapes)
+
+Public:
+POST /rest/onboardings/register — body: name, email, password. Only @org.com emails. Creates user with role EMP.
+POST /rest/onboardings/login — body: email, password. Only @org.com emails. Sets auth cookie.
+POST /rest/onboardings/logout — clears auth cookie.
+
+Protected:
+POST /rest/roles/assign — CFO only. body: userId, role. Updates a user's role.
+
+GET /rest/employees — role-scoped visibility:
+  EMP: 403 forbidden.
+  RM: only EMPs reporting to them.
+  APE: all EMPs and RMs.
+  CFO: everyone.
+  Response: { status: "success", data: { users: [{ userId, name, email, role }] } }
+
+POST /rest/employees/assign — CFO only. body: userId (EMP), userId (RM). Creates/updates employee_assignments row (one RM per EMP).
+DELETE /rest/employees/assign — CFO only. body: userId (EMP), userId (RM). Removes the mapping.
+
+POST /rest/reimbursements — EMP only. body: title, description, amount. Creates with status PENDING.
+
+PATCH /rest/reimbursements — body: userId, status (APPROVED|REJECTED).
+  EMP: cannot edit (403).
+  RM: can approve/reject reimbursements raised by their own EMPs (sets rm_approved + rm_approver_id).
+  APE: can approve/reject reimbursements already approved at RM level (sets ape_approved + ape_approver_id).
+  CFO: can approve/reject.
+  Overall status becomes APPROVED only when both rm_approved AND ape_approved are true; any rejection at any stage sets status REJECTED.
+
+GET /rest/reimbursements — role-scoped:
+  EMP: own reimbursements (all statuses).
+  RM: PENDING reimbursements from their own EMPs (not yet rm_approved).
+  APE: reimbursements PENDING at APE level but already rm_approved.
+  CFO: reimbursements already approved by APE (ape_approved = true).
+  Response: { status: "success", data: { reimbursements: [{ title, description, amount, status }] } }
+
+GET /rest/reimbursements/:userId — list reimbursements for that user, ONLY if that user is an EMP and is a direct subordinate of the requesting user (via employee_assignments). 403/404 otherwise.
+
+EDGE CASES TO HANDLE
+- Reject non-@org.com emails on register/login.
+- Duplicate email on register.
+- Invalid/missing auth cookie -> 401.
+- Role-check middleware -> 403 for unauthorized roles per route.
+- Assigning a non-existent userId / wrong role type in /rest/roles/assign.
+- Re-assigning an EMP already assigned to an RM (overwrite vs reject — pick one and document it).
+- Approving/rejecting a reimbursement not in the expected pending state for that role.
+- Trying to approve your own reimbursement.
+- Empty list handling on GET endpoints (return empty array, not error).
+- Input validation (missing fields, wrong types, negative amount).
+
+DELIVERABLES
+- package.json (plain JS Express project) with scripts: dev, db:migrate, db:seed-data.
+- Migration files (raw SQL or a query-builder) under a migrations/ folder.
+- Clean layered structure: routes/, controllers/, services/, models/ (or repositories/), middleware/.
+- Incremental git commits as features are built (auth -> RBAC -> employees -> reimbursements -> edge cases).
+- A prompt-logs.txt at repo root, appended to with each AI prompt used.
+
+Start by proposing the file/folder structure and the migration SQL (confirm it's plain JS, no TypeScript), then implement onboarding + auth middleware, then roles/employees endpoints, then reimbursements endpoints, then edge cases.
