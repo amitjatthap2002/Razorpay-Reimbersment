@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node --watch index.js",
     "db:migrate": "node scripts/run-migrations.js",
+    "db:generate": "node node_modules/drizzle-kit/bin.cjs generate",
     "db:seed-data": "node scripts/seed-data.js"
   },
   "dependencies": {
@@ -16,5 +17,9 @@
     "express": "^4.21.1",
     "pg": "^8.5.0",
     "uuid": "^9.0.1"
+  },
+  "devDependencies": {
+    "drizzle-kit": "^0.31.10",
+    "drizzle-orm": "^0.45.2"
   }
 }
